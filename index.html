@@ -1,0 +1,254 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bellgarden · Teruns</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0e151d;color:#fff6df;font:15px system-ui,sans-serif;display:grid;place-items:center;min-height:100svh;padding:18px 12px}
+main{width:min(100%,990px);min-width:0}header,.bar,footer{display:flex;align-items:center;gap:9px;flex-wrap:wrap}header,footer{justify-content:space-between}
+h1{font:normal clamp(26px,5vw,39px) Georgia;margin:0 0 12px}small{font-weight:600;font-size:11px;letter-spacing:.17em;color:#ffd393}
+canvas{width:100%;display:block;border-radius:10px;background:#172132;box-shadow:0 14px 50px #0004;touch-action:manipulation}
+button{font:600 14px system-ui;min-height:44px;color:inherit;background:#23313f;padding:0 13px;border-radius:8px;border:1px solid #ffffff21;cursor:pointer}button:hover,button:focus-visible{border-color:#ffda85}
+#play,button[aria-pressed=true]{background:#ffda94;color:#1d2430}input{accent-color:#ffda94;min-height:40px;min-width:58px;flex:1;cursor:pointer}
+.bar{margin:10px 0}.bar>*{flex-grow:1}.bar input{flex-grow:10}output{font:13px monospace;flex-grow:0}footer,p{font-size:13px;color:#b9c8d6;line-height:1.45}a{color:#ffda94}
+</style>
+<main><header><h1>Bellgarden</h1><small>TERUNS &nbsp; / &nbsp; 02 &nbsp; / &nbsp; FIELD NOTES</small></header>
+<canvas width="1408" height="768" aria-label="A small firefly plays four garden bells at sunset." id="art"></canvas>
+<div class="bar"><button id="play">Pause</button><input type="range" min="0" max="123" value="0" aria-label="Frame" id="seek"><output id="clock"></output><button id="sound" aria-pressed="false">Sound</button></div>
+<div class="bar"><button id="low">Low bloom</button><button id="high">High bloom</button><button id="kit">Path kit</button><button id="png">Save PNG</button></div>
+<p>Tap Sound and replay. Move the second flower to change the route and pitch. The kit includes the first frame, caption and 124 points of flight.</p><footer>Original Canvas study · Offline<a href="https://teruns.com/youtube-thumbnail?utm_source=github&utm_medium=bellgarden&utm_campaign=ai_thumbnail&utm_content=youtube-thumbnail" target="_blank" rel="noopener noreferrer">Design a thumbnail ↗</a></footer></main>
+<script>
+'use strict'
+const $=id=>document.getElementById(id),canvas=$('art'),W=canvas.width,H=canvas.height,last=123
+let c=canvas.getContext('2d'),seed=21
+const {sin,cos,PI,abs,min,max,pow,exp,sqrt,round}=Math,T=PI*2
+function rand(){seed=(Math.imul(1664525,seed)+1013904223)>>>0;return seed/4294967296}
+function clamp(x){return min(1,max(0,x))}
+function ease(x){x=clamp(x);return x*x*(3-2*x)}
+function stops(g,arr){arr.forEach((col,i)=>g.addColorStop(i/(arr.length-1),col));return g}
+function grad(y0,y1,...cols){return stops(c.createLinearGradient(0,y0,0,y1),cols)}
+function rad(x,y,r,...cols){return stops(c.createRadialGradient(x,y,0,x,y,r),cols)}
+function box(x,y,w,h,f){c.fillStyle=f;c.fillRect(x,y,w,h)}
+function oval(x,y,w,h,f,angle=0){c.beginPath();c.ellipse(x,y,w,h,angle,0,T);c.fillStyle=f;c.fill()}
+function dot(x,y,r,f){oval(x,y,r,r,f)}
+function glow(x,y,r,col){box(x-r,y-r,2*r,2*r,rad(x,y,r,col,col.slice(0,7)+'00'))}
+function shape(d,f,l,w=1){const p=new Path2D(d);if(f){c.fillStyle=f;c.fill(p)}if(l){c.lineWidth=w;c.strokeStyle=l;c.stroke(p)}}
+function line(x,y,X,Y,col,w=1){c.beginPath();c.moveTo(x,y);c.lineTo(X,Y);c.lineWidth=w;c.strokeStyle=col;c.stroke()}
+function at(x,y,r=0,s=1,sy=s){c.save();c.translate(x,y);c.rotate(r);c.scale(s,sy)}
+function pop(){c.restore()}
+function star(x,y,r,col){at(x,y,0,r);shape('M0 -1Q.08 -.08 .78 0Q.08 .08 0 1Q-.08 .08 -.78 0Q-.08 -.08 0 -1',col);pop()}
+function buffer(draw){const a=document.createElement('canvas');a.width=W;a.height=H;let ctx=c;c=a.getContext('2d');c.lineCap=c.lineJoin='round';draw();c=ctx;return a}
+const grain=buffer(()=>{let p=c.createImageData(W,H);for(let i=0;i<p.data.length;i+=4){p.data[i]=p.data[i+1]=p.data[i+2]=rand()<.5?15:255;p.data[i+3]=rand()*19}c.putImageData(p,0,0)})
+function finish(){c.drawImage(grain,0,0);box(0,0,W,H,rad(W/2,H*.46,Math.hypot(W,H)*.55,'#00142b00','#00142b00','#080c2966'))}
+c.lineCap=c.lineJoin='round'
+let frame=0,running=false,audio=null,voice=null,base=0
+function save(blob,name){let a=document.createElement('a');a.download=name;a.href=URL.createObjectURL(blob);a.click();setTimeout(()=>URL.revokeObjectURL(a.href),4000)}
+// Pixel coordinates refer to the 704 by 384 first frame.
+let high=false
+const keys=[16,43,70,97],beds=[109,272,436,597]
+function pos(k){return [beds[k],[240,high?148:205,259,191][k]]}
+function flight(f){
+ let k=keys.filter(x=>x<f).length
+ let a=k===0?[64,107]:pos(k-1),b=k===4?[634,85]:pos(k)
+ let t=clamp((f-([0,...keys][k]))/([16,27,27,27,26][k]))
+ return [a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t-[19,108,122,113,30][k]*sin(PI*t)]
+}
+function grass(x,y,h,wind,col){
+ at(x,y,wind)
+ shape('M-4 0 Q-7 '+(-h*.7)+' 8 '+(-h)+' Q0 '+(-h*.7)+' 4 0Z',col)
+ pop()
+}
+function sprig(x,y,h,tilt,f){
+ at(x,y,tilt);line(0,0,0,-h,f,1.6)
+ for(let k=0;k<8;k++)for(let j of [-1,1])oval(j*(6-k*.42),-h*(.51+k*.069),3.6-k*.25,10-k*.62,f,j*.74)
+ pop()
+}
+const backdrop=buffer(()=>{
+ c.scale(2,2);seed=112
+ box(0,0,704,384,grad(0,230,'#0d164a','#625297','#f8998c','#ffdb92'))
+ glow(449,105,130,'#ffe395aa');dot(449,105,29,'#fff5be')
+ for(let j=0;j<62;j++){let y=50+rand()*102;oval(rand()*704,y,rand()*42+4,rand()*3+.4,'#ffe0ad38')}
+ for(let i=0;i<3;i++){
+  let d='M-8 380'
+  for(let x=-8;x<720;x+=4)d+=' L'+x+' '+(151+i*22+sin(x/58+i*.59)*21+cos(x/26+i)*6+rand()*6)
+  shape(d+'V390H-8Z',['#91557c','#543968','#223358'][i])
+ }
+ box(0,203,704,181,grad(203,365,'#956280','#23596a','#0d2340'))
+ for(let k=0;k<415;k++){let y=205+rand()*130;oval(449+(rand()-.5)*(y-146)*1.3,y,rand()*17,.4+rand()*.8,'#ffcf8266')}
+ for(let i=0;i<125;i++){let x=rand()*704;oval(x,236+rand()*34,rand()*52,rand()*28,'#174354')}
+ for(let i=0;i<280;i++){
+  let x=rand()*704,y=222+rand()*120,h=rand()*74+10
+  if(abs(x-449)<58&&y<273)continue
+  grass(x,y,h,rand()-.5,['#05283e','#123c51','#286172'][i%3])
+  if(i%2)glow(x,y-h,rand()*7+2,['#fcb97699','#fb6f9299','#7be6ce99'][i%3])
+ }
+ for(let j of [-1,1])for(let i=0;i<9;i++)sprig(352+j*(324+rand()*60),300+rand()*100,rand()*207+89,-j*rand()*.45,'#122941')
+ box(0,285,704,99,grad(285,376,'#053d4800','#041a2e'))
+ for(let i=0;i<76;i++){
+  let x=rand()*704,y=200+rand()*153
+  glow(x,y,rand()*14+2,'#ffbd604b')
+ }
+})
+function leaf(x,y,s,a){
+ at(x,y,a,s)
+ shape('M0 0Q-30 -38 0 -79 Q36 -40 0 0',grad(-78,0,'#76bb99','#126a6b','#073344'),'#65b396',.8)
+ line(0,-70,0,-1,'#a1dcab99')
+ for(let i=0;i<6;i++)for(let j of [-1,1])line(0,-10-i*8,(11-i*.69)*j,-24-i*8,'#77c7ab80',.7)
+ dot(5,-41,3,'#80e3dd');dot(4,-42,1.1,'#fff')
+ pop()
+}
+function blossom(k,f){
+ let [x,y]=pos(k),u=(f-keys[k])/24,v=u>0?sin(u*16)*exp(-u*4):0
+ let lit=ease(u*7),aura=lit*(.38+.22*cos(4*u)),spring=11*v
+ y+=26+spring
+ let stem=grad(y,370,'#b3cd77','#156668','#0e3847')
+ shape('M'+x+' '+y+' q'+(29+k*3)+' 65 -3 '+(398-y),null,'#053341',9)
+ shape('M'+x+' '+y+' q'+(29+k*3)+' 65 -3 '+(398-y),null,stem,6)
+ leaf(x+9,y+70,.82,-1.01);leaf(x+10,y+101,1.13,1.06)
+ glow(x,y,86+23*lit,['#fd535748','#fc996742','#b897ff55','#ff567b44'][k])
+ if(lit){c.globalAlpha=aura;glow(x,y,105,'#ffbf36');c.globalAlpha=1}
+ at(x,y,.12*v+.034*sin(k*2+f/19),1+.085*lit,1+.085*lit-.12*v)
+ let palette=[['#ffe2a3','#ff7866','#a21653'],['#fffbd6','#ffb537','#ca4623'],['#ffefd1','#ce9aff','#692b9e'],['#ffe09f','#ff80a1','#b81970']][k]
+ for(let j=0;j<2;j++)for(let m=0;m<12;m++){
+  let a=T*(m+j*.5)/12,r=(j?43:63)+sin(k+m*6.3)*4
+  if((sin(a)>0)!==!!j)continue
+  let ox=cos(a)*r,oy=sin(a)*r*.48
+  at(0,0,Math.atan2(oy,ox),Math.hypot(ox,oy)/57,j?.78:1.04)
+  shape('M1 -4 Q41 -29 60 -2 Q52 20 19 11L0 4Z',stops(c.createLinearGradient(0,0,61,2),[palette[2],palette[1],palette[0]]),'#ffeac884',1)
+  shape('M6 0Q27 -5 56 -2Q41 1 6 2','#fff6ce5e')
+  for(let z=0;z<4;z++)dot(23+z*4,4+sin(m+z)*3,.86,'#93244d78')
+  pop()
+ }
+ oval(0,-2,23,12,'#c84e21')
+ for(let i=0;i<32;i++){
+  let a=i*2.4,r=3.6*sqrt(i);dot(cos(a)*r,-6+sin(a)*r*.44,3,lit?'#fff891':i%2?'#ffb528':'#fee46c')
+ }
+ for(let i=-3;i<=3;i++){let h=12+cos(i)*4;line(i*3,-5,i*6,-h,'#ffe784',1);dot(i*6,-h,2,'#fffbc1')}
+ pop()
+ if(u>0){
+  let e=clamp(u/.94)
+  c.globalAlpha=1-e
+  for(let n=0;n<23;n++){
+   let a=T*n/23,xx=x+cos(a)*84*e,yy=y-16-(67+sin(a)*52)*e+32*e*e
+   star(xx,yy,3+2*sin(a*5),'#fff49c')
+  }
+  c.globalAlpha=1
+  for(let n=0;n<4;n++)star(x+sin(n*6.7+1)*46,y+cos(n*3)*9,2.6+sin(n+u*5),'#fffac1')
+ }
+}
+function firefly(f){
+ let [x,y]=flight(f),d=flight(f+.2)[1]-flight(f-.2)[1]
+ for(let i=1;i<=22;i++){
+  let [tx,ty]=flight(max(0,f-i*.42))
+  glow(tx-19,ty+2+sin(i*2.4)*i*.32,5*(1-i/23),'#ffe378c0')
+ }
+ glow(x-15,y,61,'#ffaf26a8')
+ at(x,y,.105*d)
+ let dark='#251f36'
+ for(let j=0;j<3;j++)shape('M'+(j*6-8)+' 3q-2 14 5 13',null,dark,2.5)
+ oval(-8,0,21,13,dark)
+ oval(-12,0,16,11,rad(-19,-4,22,'#fffbb9','#ffcc2b','#fb7324'))
+ for(let j=0;j<2;j++)shape('M'+(-12+j*8)+' -11q7 9 0 22',null,dark,4)
+ glow(-23,0,16,'#fff778');dot(-23,-2,6,'#fffec2')
+ for(let j of [1,-1]){
+  at(-1,-7,-.1+.26*sin(f*2.21+j*.53),j*.72,1)
+  shape('M0 0C-29 -6 -47 -37 -21 -32Q-6 -28 0 0',grad(-30,0,'#fffdfbe6','#b4ffffa0','#73eedf47'),'#fffce5',1.4)
+  shape('M0 0Q-10 -16 -31 -27 M-8 -10L-22 -13 M-17 -18L-18 -27',null,'#fff9d7b3',1)
+  pop()
+ }
+ for(let j=0;j<2;j++){
+  let ax=9+j*15;shape('M12 -9 Q'+ax+' -26 '+(ax+4)+' -20',null,dark,1.8);dot(ax+4,-20,2.2,'#ffc95a')
+ }
+ dot(11,-3,13,dark);dot(16,-6,4,'#fffbda');dot(17,-6,2,dark);oval(16,1,3,1.6,'#ff916a')
+ pop()
+}
+function paint(t){
+ c.drawImage(backdrop,0,0);at(0,0,0,2)
+ let f=t*24;seed=29
+ for(let i=0;i<83;i++){let x=rand()*704+sin(t*.8+i)*7,y=rand()*280+8*cos(t+i)
+  glow(x,y,3+rand()*8,'#fef09e55');dot(x,y,rand()*1.15+.35,'#fff5b9ce')}
+ for(let i=0;i<4;i++)blossom(i,f)
+ firefly(f)
+ for(let k=0;k<95;k++){
+  let x=rand()*736-16,h=19+rand()*58+abs(x-350)*.084,r=rand()-.5+.1*sin(t*2+k)
+  if(k%6)grass(x,405,h,r,k%2?'#08182e':'#07303b')
+  else sprig(x,420,h*1.35,r,'#0f4353')
+ }
+ pop();finish()
+}
+function score(note){
+ for(let i=0;i<4;i++){
+  let t=keys[i]/24,p=beds[i]/704
+  note(t,[76,high?86:79,72,84][i],.32,1.74,p,true)
+  note(t+.083,[88,high?98:91,84,96][i],.07,.66,p,true)
+ }
+ for(let [i,n] of [48,55,64,60,55,52,57,64].entries())note(i*.5625,n,.08,1.86)
+}
+function variant(yes){high=yes;$('high').setAttribute('aria-pressed',yes);$('low').setAttribute('aria-pressed',!yes);seek(43)}
+$('low').setAttribute('aria-pressed','true');$('high').setAttribute('aria-pressed','false')
+$('low').onclick=()=>variant(false);$('high').onclick=()=>variant(true)
+// Uncompressed ZIP and NumPy v1 archives. No network calls or dependencies.
+const enc=s=>new TextEncoder().encode(s)
+function bytes(...parts){let z=new Uint8Array(parts.reduce((n,p)=>n+p.length,0)),k=0;for(let p of parts){z.set(p,k);k+=p.length}return z}
+function u16(x){return new Uint8Array([x&255,x>>8&255])}
+function u32(x){return bytes(u16(x),u16(x>>>16))}
+function zip(entries){
+ let data=[],index=[],offset=0
+ for(let [name,file] of Object.entries(entries)){
+  let crc=-1
+  for(let v of file){crc^=v;for(let j=0;j<8;j++)crc=(crc>>>1)^((crc&1)?0xedb88320:0)}
+  let path=enc(name),info=bytes(u16(20),u32(0),u16(0),u16(33),u32(~crc),u32(file.length),u32(file.length),u16(path.length),u16(0))
+  let entry=bytes(u32(0x04034b50),info,path,file)
+  data.push(entry)
+  index.push(bytes(u32(0x02014b50),u16(20),info,u32(0),u16(0),u32(0),u32(offset),path))
+  offset+=entry.length
+ }
+ let dir=bytes(...index)
+ return bytes(...data,dir,u32(0x06054b50),u32(0),u16(data.length),u16(data.length),u32(dir.length),u32(offset),u16(0))
+}
+function npy(type,shape,buf){
+ let h="{'descr': '"+type+"', 'fortran_order': False, 'shape': ("+shape+"), }"
+ h+=' '.repeat(63-(10+h.length)%64)+'\n'
+ return bytes(new Uint8Array([147]),enc('NUMPY'),u16(1),u16(h.length),enc(h),buf)
+}
+$('kit').onclick=()=>{
+ let name=high?'bell_high':'bell_low',old=frame
+ seek(0)
+ const still=document.createElement('canvas');still.width=704;still.height=384
+ still.getContext('2d').drawImage(canvas,0,0,704,384)
+ draw(old);$('play').textContent=old===last?'Replay':'Play'
+ const xy=new DataView(new ArrayBuffer(124*8))
+ for(let f=0;f<124;f++)flight(f).forEach((v,j)=>xy.setFloat32(f*8+4*j,v,true))
+ let track=zip({'tracks_xy.npy':npy('<f4','124, 1, 2',new Uint8Array(xy.buffer)),
+ 'valid.npy':npy('|b1','124, 1',new Uint8Array(124).fill(1)),
+ 'color_ids.npy':npy('<i4','1,',u32(0))})
+ const caption='Locked close shot at dusk. A single glowing striped firefly flies from left to right in four rising arcs over a bed of flowers. Each landing bends a flower, releases a burst of gold pollen and sounds one clear bell. The second bloom is '+(high?'raised and rings the highest note':'lowered and plays a soft middle note')+'. The last note decays as the insect flies up. Stereo chimes follow its position.'
+ let bundle=zip({'cases.jsonl':enc(JSON.stringify({id:name,caption})+'\n'),
+ ['frames/'+name+'.png']:Uint8Array.from(atob(still.toDataURL().split(',')[1]),v=>v.charCodeAt(0)),
+ ['tracks/'+name+'.npz']:track})
+ save(new Blob([bundle],{type:'application/zip'}),name+'.zip')
+}
+function draw(n){frame=n;paint(n/24);$('seek').value=n;$('clock').textContent=(n/24).toFixed(2)+'s'}
+function stopSound(){if(voice){voice.stop();voice=null}}
+function sync(){stopSound();if(!audio||!running||$('sound').getAttribute('aria-pressed')!='true')return
+ const b=audio.createBuffer(2,Math.ceil((last+1)/24*32000),32000)
+ const l=b.getChannelData(0),r=b.getChannelData(1)
+ function note(t,f,v,d,x=.5,metal=false){
+  f=440*2**((f-69)/12)
+  let start=round(t*32000)
+  for(let i=start;i<min(l.length,start+d*32000);i++){
+   let u=(i-start)/32000,a=T*f*u
+   let y=v*min(1,160*u)*exp(-4*u/d)*min(1,(l.length-i)/3300)*(sin(a)+.24*sin((metal?2.71:2.002)*a)*exp(-4*u)+.105*sin(4.03*a))
+   l[i]+=y*sqrt(1-x);r[i]+=y*sqrt(x)
+  }
+ }
+ score(note)
+ voice=audio.createBufferSource();voice.buffer=b;voice.connect(audio.destination);voice.start(0,frame/24)
+}
+function play(on){running=on;if(on&&frame===last)draw(0);sync();base=performance.now()-frame*1000/24;$('play').textContent=on?'Pause':frame===last?'Replay':'Play'}
+function seek(n){play(false);draw(n);$('play').textContent=n===last?'Replay':'Play'}
+function tick(now){if(running){let n=Math.floor((now-base)*.024);if(n>last){draw(last);play(false)}else if(n>=0&&n!==frame)draw(n)}requestAnimationFrame(tick)}
+$('sound').onclick=async()=>{if(!audio)audio=new AudioContext();await audio.resume();let el=$('sound');el.setAttribute('aria-pressed',el.getAttribute('aria-pressed')!=='true');sync()}
+$('play').onclick=canvas.onclick=()=>play(!running)
+$('png').onclick=()=>{let n=frame;canvas.toBlob(b=>save(b,'bellgarden-'+n+'.png'))}
+$('seek').oninput=e=>seek(+e.target.value)
+document.addEventListener('visibilitychange',()=>{if(document.hidden)play(false)})
+draw(0);play(!matchMedia('(prefers-reduced-motion: reduce)').matches);requestAnimationFrame(tick)
+</script></html>
